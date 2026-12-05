@@ -8,7 +8,7 @@ EXEC := $(COMPOSE) exec -T airflow-scheduler
 
 .DEFAULT_GOAL := help
 .PHONY: help check-env build up down ps logs restart test trigger deploy-sql demo-data demo dbt-deps dbt-debug \
-	dbt-transform export dev-clone recovery-demo governance-proof costs lint stats clean clean-all
+	dbt-transform export dev-clone recovery-demo governance-proof costs dbt-docs lint stats clean clean-all
 
 help: ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n",$$1,$$2}'
@@ -83,6 +83,10 @@ lint: ## ruff + sqlfluff + actionlint (GitHub workflows) in throwaway containers
 	docker run --rm -v "$$PWD":/src:ro -w /src python:3.12-slim bash -c \
 		'pip install -q --root-user-action=ignore ruff==0.17.6 sqlfluff==4.6.0 && ruff check --no-cache . && sqlfluff lint snowflake dbt/models dbt/tests'
 	docker run --rm -v "$$PWD":/repo:ro -w /repo rhysd/actionlint:1.7.12 -no-color -oneline
+
+dbt-docs: check-env ## dbt docs with the real Snowflake catalog -> open dbt/target/static_index.html
+	$(EXEC) bash -c 'cd /opt/airflow/project/dbt && $$DBT_EXECUTABLE_PATH docs generate --static --quiet'
+	@echo "Open in your browser: file://$$PWD/dbt/target/static_index.html"
 
 dbt-debug: check-env ## Check dbt profile + Snowflake connection (target prod)
 	$(EXEC) bash -c 'cd /opt/airflow/project/dbt && $$DBT_EXECUTABLE_PATH debug'

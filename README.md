@@ -59,6 +59,44 @@ Standard Edition lacks): [SNOWFLAKE_FEATURES.md](SNOWFLAKE_FEATURES.md).
 - SILVER removed exactly the 19 labelled duplicate lines (769 → 750) and flagged
   the 18 labelled missing quantities.
 
+## Screenshots
+
+**Airflow 3 — all DAGs** (pipeline + demo DAGs, owner `data-eng`, tagged)
+
+![Airflow DAG list](docs/screenshots/01-airflow-dags.png)
+
+**Cosmos renders every dbt model, snapshot and multi-parent test as its own task**
+(one run in red: the test-ordering issue found and fixed in Block 5)
+
+![dbt_transform task group](docs/screenshots/02-airflow-cosmos-graph.png)
+
+**Run history of `dbt_transform`**
+
+![dbt_transform overview](docs/screenshots/03-airflow-grid.png)
+
+**dbt lineage: BRONZE sources → SILVER → snapshot / GOLD → aggregates**
+([live docs](https://errornginx.github.io/dealer-elt-snowflake/))
+
+![dbt lineage](docs/screenshots/04-dbt-lineage.png)
+
+**Query attribution per role via `QUERY_TAG`** (Snowsight shows times in its
+default session time zone, UTC-8)
+
+![Query history by tag](docs/screenshots/05-snowsight-query-history.png)
+
+**BRONZE Iceberg tables in Snowsight** (synthetic customers; this schema is not
+granted to analysts)
+
+![BRONZE schema](docs/screenshots/06-snowsight-iceberg-bronze.png)
+
+**Dynamic Table `GOLD.AGG_DAILY_DEALER_REVENUE_IDR`** — the source of the finance feed
+
+![Dynamic table](docs/screenshots/07-snowsight-dynamic-table.png)
+
+**Governance proof: the same secure-view query as `R_TRANSFORMER` and `R_ANALYST`**
+
+![Governance proof](docs/screenshots/08-governance.png)
+
 ## Tech stack
 
 | Component | Version | Notes |

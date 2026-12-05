@@ -50,7 +50,17 @@ def governance_proof():
             "analyst_reads_silver": denied("SELECT COUNT(*) FROM DEALER_PROD.SILVER.STG_CUSTOMERS"),
             "analyst_reads_view_ddl": denied("SELECT GET_DDL('VIEW', 'DEALER_PROD.GOLD.V_CUSTOMER_SAFE')"),
         }
-        print(result)
+        lines = ["", "Same query on GOLD.V_CUSTOMER_SAFE, two roles:", ""]
+        for role in ("R_TRANSFORMER", "R_ANALYST"):
+            lines.append(f"  as {role}")
+            lines.append(f"    {'id':<4} {'full_name':<20} {'phone':<20} email")
+            for r in result[f"as_{role}"]:
+                lines.append(f"    {r[0]:<4} {r[1]:<20} {r[2]:<20} {r[3]}")
+            lines.append("")
+        lines.append(f"  R_ANALYST reads SILVER.STG_CUSTOMERS : {result['analyst_reads_silver'][:6]}")
+        lines.append(f"  R_ANALYST reads view definition     : {result['analyst_reads_view_ddl'][:6]}")
+        for line in lines:  # one log record per line: the Airflow UI shows only the first line of a record
+            print(line)
         masked = all(r[1].endswith("*****") and r[3].startswith("*****@") for r in result["as_R_ANALYST"])
         clear = all("*" not in r[3] for r in result["as_R_TRANSFORMER"])
         if not (masked and clear and result["analyst_reads_silver"].startswith("DENIED")):
