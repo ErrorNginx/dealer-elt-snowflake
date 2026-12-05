@@ -1,0 +1,104 @@
+# CI: lint + offline tests. Never needs Snowflake: the live dbt build only runs
+# when the repository variable SNOWFLAKE_CI_ENABLED is "true" (and the secrets exist),
+# so CI stays green after the Snowflake trial ends.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  AIRFLOW_VERSION: "3.4.0"
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install ruff==0.17.6 sqlfluff==4.6.0
+      - name: ruff
+        run: ruff check .
+      - name: sqlfluff (Snowflake DDL + dbt models/tests)
+        run: sqlfluff lint snowflake dbt/models dbt/tests
+
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      AIRFLOW_HOME: ${{ github.workspace }}/.airflow
+      AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__COSMOS__ENABLE_CACHE: "false"
+      PYTHONPATH: ${{ github.workspace }}
+      DBT_PROJECT_DIR: ${{ github.workspace }}/dbt
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt
+      DBT_EXECUTABLE_PATH: ${{ github.workspace }}/.dbt_venv/bin/dbt
+      # Placeholders: DAG parsing and `dbt parse` read these but never connect.
+      SNOWFLAKE_ACCOUNT: ci-placeholder
+      SNOWFLAKE_USER: ci-placeholder
+      SNOWFLAKE_DATABASE: DEALER_PROD
+      SNOWFLAKE_PRIVATE_KEY_PATH: /dev/null
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: docker/requirements-*.txt
+      - name: Install Airflow + project deps (official constraints)
+        run: |
+          pip install "apache-airflow==${AIRFLOW_VERSION}" -r docker/requirements-airflow.txt \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+      - name: Install dbt in its own virtualenv (as in the Docker image)
+        run: |
+          python -m venv .dbt_venv
+          .dbt_venv/bin/pip install -r docker/requirements-dbt.txt -c docker/constraints-dbt.txt
+      - name: dbt deps + parse
+        working-directory: dbt
+        run: |
+          "$DBT_EXECUTABLE_PATH" deps
+          "$DBT_EXECUTABLE_PATH" parse
+      - name: Airflow metadata DB (SQLite, for DAG parsing)
+        run: airflow db migrate
+      - name: pytest (DAG integrity, generator, COPY builder)
+        run: pytest -q tests
+
+  dbt-live:
+    # Opt-in: Settings > Variables > SNOWFLAKE_CI_ENABLED = true, plus the secrets below.
+    if: vars.SNOWFLAKE_CI_ENABLED == 'true' && github.event_name != 'pull_request'
+    needs: [lint, test]
+    runs-on: ubuntu-24.04
+    env:
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PRIVATE_KEY_PATH: ${{ runner.temp }}/rsa_key.p8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -r docker/requirements-dbt.txt -c docker/constraints-dbt.txt
+      - name: Write private key
+        env:
+          KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$KEY" > "$SNOWFLAKE_PRIVATE_KEY_PATH"
+      - name: dbt build against DEALER_DEV (zero-copy clone, never prod)
+        working-directory: dbt
+        run: |
+          dbt deps
+          dbt build --target dev

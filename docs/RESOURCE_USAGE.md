@@ -83,6 +83,53 @@ The scheduler roughly doubles while tasks run because LocalExecutor runs every
 task process (pandas, dlt, Snowflake connector) inside that container; it still
 peaks at under half of its 2 GiB limit.
 
-### Not measured yet
+## 2026-12-05 — Block 5, peak during `dbt_transform` (Cosmos)
 
-- Peak usage while dbt runs through Cosmos (Block 5).
+State: one `dbt_transform` run (22 tasks: freshness + 20 dbt nodes + governance
+test; `parallelism = 4`, each task is a `dbt build` subprocess). 24 samples, 2 s
+apart; maximum per container. Run time 94 s.
+
+After multi-parent tests were detached into their own tasks
+(`should_detach_multiple_parents_tests`), the DAG has 33 tasks; a run on the
+rebuilt image took 122 s (2026-12-05 13:35 WIB).
+
+| Container | Peak RAM | `mem_limit` |
+|---|---:|---:|
+| airflow-scheduler | 1,178.6 MiB | 2 GiB |
+| airflow-triggerer | 327.3 MiB | 768 MiB |
+| airflow-apiserver | 322.7 MiB | 1 GiB |
+| airflow-dag-processor | 315.2 MiB | 1 GiB |
+| postgres | 76.2 MiB | 512 MiB |
+| **Sum of peaks** | **≈2,220 MiB** | 5.25 GiB |
+
+## 2026-12-05 — Block 6, peak during `make demo` (day 2026-12-04)
+
+State: `generate_daily` + `ingest_sources` + `dbt_transform` (that first run
+failed on a test-ordering issue, fixed afterwards). 41 samples, 3 s apart.
+
+| Container | Peak RAM |
+|---|---:|
+| airflow-scheduler | 1,106.9 MiB |
+| airflow-dag-processor | 454.0 MiB |
+| airflow-triggerer | 360.3 MiB |
+| airflow-apiserver | 321.8 MiB |
+| postgres | 77.6 MiB |
+| **Sum of peaks** | **≈2,321 MiB** |
+
+Full chain per business day (generate → ingest → dbt → export), measured for
+2026-12-05: **253 s** wall time.
+
+## 2026-12-05 13:28 WIB — idle after Blocks 5–6
+
+| Container | RAM |
+|---|---:|
+| airflow-scheduler | 458.5 MiB |
+| airflow-apiserver | 323.8 MiB |
+| airflow-dag-processor | 288.3 MiB |
+| airflow-triggerer | 243.8 MiB |
+| postgres | 73.7 MiB |
+| **Total** | **≈1,388 MiB** |
+
+Conclusion: the whole stack peaks at ≈2.3 GiB on a 16 GB machine; the
+scheduler (where LocalExecutor runs dbt/dlt/pandas) never used more than 58 %
+of its 2 GiB limit.

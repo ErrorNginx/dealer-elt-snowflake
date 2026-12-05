@@ -49,13 +49,21 @@ every injected issue to `data/labels/dt=<date>/dirty_labels.json`
 | `dealer_code_case` | 10 % | `jkt01` instead of `JKT01` |
 | `timestamp_format` | 3 % | `sold_at` in `%d/%m/%Y %H:%M` instead of the feed's format |
 
-Generated labels for the 3 demo days (seed 20261201, scale 1):
+Generated labels for the 5 demo days (seed 20261201, scale 1):
 
 | Day | Total | dealer_code_case | null_qty | duplicate | timestamp_format |
 |---|---:|---:|---:|---:|---:|
 | 2026-12-01 | 17 | 7 | 4 | 3 | 3 |
 | 2026-12-02 | 28 | 17 | 5 | 4 | 2 |
 | 2026-12-03 | 25 | 12 | 2 | 4 | 7 |
+| 2026-12-04 | 30 | 17 | 3 | 4 | 6 |
+| 2026-12-05 | 28 | 15 | 4 | 4 | 5 |
+
+SILVER handled them (checked in Snowflake after day 5): BRONZE held 769 sales
+rows, SILVER 750 — exactly the 19 labelled duplicates removed; 18 lines carry
+`is_qty_missing` (= the 18 `null_qty` labels); every `sold_at` parsed and falls
+on its file's business day (test `assert_sold_at_on_business_date`); every
+dealer code matches the dealer master after upper-casing.
 
 ## Workshop OLTP database (Postgres)
 

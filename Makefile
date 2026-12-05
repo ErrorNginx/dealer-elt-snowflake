@@ -7,10 +7,11 @@ COMPOSE := env $(addprefix -u ,$(ENV_KEYS)) docker compose --env-file .env -f do
 EXEC := $(COMPOSE) exec -T airflow-scheduler
 
 .DEFAULT_GOAL := help
-.PHONY: help check-env build up down ps logs restart test trigger deploy-sql demo-data dbt-debug stats clean clean-all
+.PHONY: help check-env build up down ps logs restart test trigger deploy-sql demo-data demo dbt-deps dbt-debug \
+	dbt-transform export dev-clone recovery-demo governance-proof costs lint stats clean clean-all
 
 help: ## Show available targets
-	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n",$$1,$$2}'
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-16s %s\n",$$1,$$2}'
 
 check-env:
 	@test -f .env || { echo "Missing .env -> cp .env.example .env and fill it in"; exit 1; }
@@ -19,8 +20,9 @@ build: check-env ## Build the Airflow image
 	$(COMPOSE) build
 
 up: check-env ## Start the stack and wait until all services are healthy
-	@mkdir -p logs
+	@mkdir -p logs data exports
 	$(COMPOSE) up -d --wait
+	@$(MAKE) --no-print-directory dbt-deps
 
 down: check-env ## Stop and remove containers (volumes are kept)
 	$(COMPOSE) down
@@ -42,13 +44,44 @@ trigger: check-env ## Unpause + trigger a DAG: make trigger DAG=healthcheck_loca
 	$(EXEC) airflow dags unpause $(DAG)
 	$(EXEC) airflow dags trigger $(DAG)
 
-deploy-sql: check-env ## Apply snowflake/10_objects.sql + 20_bronze.sql (role R_PIPELINE_ADMIN)
+deploy-sql: check-env ## Apply snowflake/10_objects.sql, 20_bronze.sql, 40_transform_grants.sql (R_PIPELINE_ADMIN)
 	AIRFLOW_EXEC='$(EXEC)' scripts/run_dag.sh snowflake_deploy_objects
 
 DAYS ?= 2026-12-01 2026-12-02 2026-12-03
 demo-data: check-env ## Generate + ingest business days in order: make demo-data DAYS="2026-12-01 2026-12-02"
 	@export AIRFLOW_EXEC='$(EXEC)'; for d in $(DAYS); do \
 		scripts/run_dag.sh generate_daily $$d && scripts/run_dag.sh ingest_sources $$d || exit 1; done
+
+demo: check-env ## Full chain per day: generate -> ingest -> dbt (Cosmos) -> finance export
+	@export AIRFLOW_EXEC='$(EXEC)'; for d in $(DAYS); do \
+		scripts/run_dag.sh generate_daily $$d && scripts/run_dag.sh ingest_sources $$d && \
+		scripts/run_dag.sh dbt_transform && scripts/run_dag.sh export_finance $$d || exit 1; done
+
+dbt-deps: check-env ## Install dbt packages (dbt_utils) into dbt/dbt_packages
+	$(EXEC) bash -c 'cd /opt/airflow/project/dbt && $$DBT_EXECUTABLE_PATH deps --quiet'
+
+dbt-transform: check-env ## Run the Cosmos dbt DAG once
+	AIRFLOW_EXEC='$(EXEC)' scripts/run_dag.sh dbt_transform
+
+export: check-env ## Finance CSV + manifest for one day: make export DAY=2026-12-03
+	@test -n "$(DAY)" || { echo "Usage: make export DAY=YYYY-MM-DD"; exit 1; }
+	AIRFLOW_EXEC='$(EXEC)' scripts/run_dag.sh export_finance $(DAY)
+
+dev-clone: check-env ## (Re)create DEALER_DEV as a zero-copy clone of DEALER_PROD
+	AIRFLOW_EXEC='$(EXEC)' scripts/run_dag.sh snowflake_dev_clone
+
+recovery-demo: check-env ## Time Travel demo: delete + restore, drop + undrop
+	AIRFLOW_EXEC='$(EXEC)' scripts/run_dag.sh snowflake_recovery_demo
+
+governance-proof: check-env ## Query the secure view as R_TRANSFORMER and as R_ANALYST
+	AIRFLOW_EXEC='$(EXEC)' scripts/run_dag.sh governance_proof
+
+costs: check-env ## Credits from ACCOUNT_USAGE (needs SNOWFLAKE.USAGE_VIEWER, see 02_delivery_grants.sql)
+	$(EXEC) python -m ingestion.cost_report
+
+lint: ## ruff + sqlfluff in a throwaway container (same pinned versions as CI)
+	docker run --rm -v "$$PWD":/src:ro -w /src python:3.12-slim bash -c \
+		'pip install -q --root-user-action=ignore ruff==0.17.6 sqlfluff==4.6.0 && ruff check --no-cache . && sqlfluff lint snowflake dbt/models dbt/tests'
 
 dbt-debug: check-env ## Check dbt profile + Snowflake connection (target prod)
 	$(EXEC) bash -c 'cd /opt/airflow/project/dbt && $$DBT_EXECUTABLE_PATH debug'

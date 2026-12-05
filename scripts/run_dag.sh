@@ -11,7 +11,10 @@ exec_af() { $AIRFLOW_EXEC "$@"; }
 latest() {
   exec_af airflow dags list-runs "$dag" -o json 2>/dev/null | python3 -I -c '
 import json, sys
-runs = sorted(json.load(sys.stdin), key=lambda r: r["run_after"])
+try:
+    runs = sorted(json.load(sys.stdin), key=lambda r: r["run_after"])
+except ValueError:  # no runs yet: the CLI prints a message instead of JSON
+    runs = []
 print((runs[-1]["run_id"] + " " + runs[-1]["state"]) if runs else "- none")'
 }
 before=$(latest | cut -d" " -f1)

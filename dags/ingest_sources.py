@@ -14,7 +14,7 @@ Every load task appends a row to META.PIPELINE_RUNS.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pendulum
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
@@ -75,7 +75,7 @@ def ingest_sources():
     def load_file(source_name: str) -> dict:
         from ingestion.file_loader import expected_rows, load_file_source
 
-        started, day = datetime.now(timezone.utc), _business_date()
+        started, day = datetime.now(UTC), _business_date()
         result = load_file_source(LOADER, source_name, day)
         expected = expected_rows(source_name, day)
         status = "success" if result["rows_loaded"] == expected else "failed"
@@ -91,7 +91,7 @@ def ingest_sources():
 
         from ingestion.oltp_pipeline import run_oltp_pipeline
 
-        started = datetime.now(timezone.utc)
+        started = datetime.now(UTC)
         uri = PostgresHook(postgres_conn_id="workshop_oltp").get_uri()
         uri = uri.replace("postgres://", "postgresql://", 1)
         result = run_oltp_pipeline(uri)
@@ -106,7 +106,7 @@ def ingest_sources():
     def load_fx() -> dict:
         from ingestion.fx_pipeline import run_fx_pipeline
 
-        started = datetime.now(timezone.utc)
+        started = datetime.now(UTC)
         result = run_fx_pipeline(LOADER, _business_date())
         _log("fx_frankfurter", result["rows"], started, "success")
         print(result)
@@ -124,7 +124,7 @@ def ingest_sources():
     def run_merge_task() -> dict:
         from ingestion.snowflake_utils import hook
 
-        started = datetime.now(timezone.utc)
+        started = datetime.now(UTC)
         row = hook(LOADER).get_first(f"EXECUTE TASK {MERGE_TASK} AWAIT")
         result = {"message": row[0], "graph_run_group_id": row[1], "status": row[2]}
         _log("merge_landing_to_bronze", 0, started, str(result["status"]).lower())

@@ -1,0 +1,66 @@
+# Publish dbt docs (lineage graph, model + column docs) to GitHub Pages.
+# Without Snowflake secrets the catalog is empty (no column types / row counts),
+# but the lineage graph and all descriptions are still published.
+name: dbt-docs-pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["dbt/**", ".github/workflows/dbt-docs-pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT || 'ci-placeholder' }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER || 'ci-placeholder' }}
+      SNOWFLAKE_PRIVATE_KEY_PATH: ${{ runner.temp }}/rsa_key.p8
+      HAS_SNOWFLAKE: ${{ vars.SNOWFLAKE_CI_ENABLED == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -r docker/requirements-dbt.txt -c docker/constraints-dbt.txt
+      - name: Write private key (only when Snowflake is enabled)
+        if: env.HAS_SNOWFLAKE == 'true'
+        env:
+          KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$KEY" > "$SNOWFLAKE_PRIVATE_KEY_PATH"
+      - name: dbt docs generate
+        working-directory: dbt
+        run: |
+          dbt deps
+          if [ "$HAS_SNOWFLAKE" = "true" ]; then
+            dbt docs generate --static
+          else
+            dbt docs generate --static --empty-catalog --no-compile
+          fi
+          mkdir -p ../site && cp target/static_index.html ../site/index.html
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

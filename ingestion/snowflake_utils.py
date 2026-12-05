@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 
@@ -41,6 +41,6 @@ def log_run(conn_id: str, *, run_id: str, dag_id: str, task_id: str, source: str
         parameters={
             "run_id": run_id, "dag_id": dag_id, "task_id": task_id, "source": source,
             "rows": rows_loaded, "started": started_at.isoformat(),
-            "finished": datetime.now(timezone.utc).isoformat(), "status": status,
+            "finished": datetime.now(UTC).isoformat(), "status": status,
         },
     )

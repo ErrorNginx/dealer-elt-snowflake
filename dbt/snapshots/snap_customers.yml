@@ -1,0 +1,11 @@
+snapshots:
+  - name: snap_customers
+    description: >
+      SCD2 history of workshop customers (PII, stays in SILVER). Every dbt run
+      after an ingest adds a new version for customers whose updated_at moved.
+    relation: ref('stg_customers')
+    config:
+      unique_key: customer_id
+      strategy: timestamp
+      updated_at: updated_at_wib
+      hard_deletes: ignore

@@ -13,12 +13,12 @@ ARG PYTHON_VERSION=3.12
 #    Cosmos will use ExecutionConfig(dbt_executable_path="/opt/dbt_venv/bin/dbt").
 # ---------------------------------------------------------------------------
 USER root
-COPY docker/requirements-dbt.txt /tmp/requirements-dbt.txt
+COPY docker/requirements-dbt.txt docker/constraints-dbt.txt /tmp/
 RUN python -m venv /opt/dbt_venv \
     && /opt/dbt_venv/bin/pip install --no-cache-dir --upgrade pip==26.2.2 \
-    && /opt/dbt_venv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt \
+    && /opt/dbt_venv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt -c /tmp/constraints-dbt.txt \
     && chown -R airflow:0 /opt/dbt_venv \
-    && rm /tmp/requirements-dbt.txt
+    && rm /tmp/requirements-dbt.txt /tmp/constraints-dbt.txt
 
 # ---------------------------------------------------------------------------
 # 2) Airflow-side packages, resolved against the official constraints file.

@@ -1,7 +1,5 @@
-# Minimal project so `dbt debug` can validate the profile.
-# Models, snapshots and tests are added in Block 5.
 name: dealer_elt
-version: "0.1.0"
+version: "1.0.0"
 config-version: 2
 profile: dealer_elt
 
@@ -12,3 +10,44 @@ macro-paths: ["macros"]
 seed-paths: ["seeds"]
 target-path: target
 clean-targets: ["target", "dbt_packages"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  business_timezone: Asia/Jakarta
+  # Snowflake timestamp format of `sold_at` per dealer feed (mirrors
+  # timestamp_format in config/sources.yaml). A format with TZH:TZM is parsed
+  # as TIMESTAMP_TZ and converted to WIB; the others are WIB wall-clock times.
+  sold_at_formats:
+    dealer_jkt01: 'YYYY-MM-DD HH24:MI:SS'
+    dealer_sby01: 'DD/MM/YYYY HH24:MI'
+    dealer_bdg01: 'YYYY-MM-DD"T"HH24:MI:SSTZH:TZM'
+    dealer_mdn01: 'YYYYMMDDHH24MISS'
+    dealer_dps01: 'DD-MM-YYYY HH24:MI'
+  # Injected "mixed date format" (dirty_data.alt_timestamp_format).
+  sold_at_fallback_format: 'DD/MM/YYYY HH24:MI'
+  dim_date_start: '2026-01-01'
+  dim_date_end: '2027-12-31'
+
+# Test results of every invocation are appended to META.DQ_RESULTS.
+on-run-end:
+  - "{{ store_test_results(results) }}"
+
+models:
+  dealer_elt:
+    +copy_grants: true
+    silver:
+      +schema: SILVER
+      +materialized: table
+    gold:
+      +schema: GOLD
+      +materialized: table
+
+snapshots:
+  dealer_elt:
+    +schema: SILVER
+
+data_tests:
+  dealer_elt:
+    +severity: error

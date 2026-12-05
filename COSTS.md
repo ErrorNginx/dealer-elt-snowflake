@@ -76,9 +76,24 @@ SHOW RESOURCE MONITORS LIKE 'RM_%';
 |---|---|---:|---:|---|
 | 2026-12-05 ~11:21 WIB | RM_DEALER_ELT | 0.07 | 20 | Block 2: `10_objects.sql` deploy (metadata only), `dbt debug`, one `snowflake_healthcheck` run, verification queries |
 | 2026-12-05 ~12:15 WIB | RM_DEALER_ELT | 0.54 | 20 | Blocks 3–4: Iceberg feature probes, `20_bronze.sql` deploy, 3 business days ingested + reruns of days 1 and 3 (COPY, dlt loads, `MERGE` task), verification queries |
+| 2026-12-05 ~13:28 WIB | RM_DEALER_ELT | 1.37 | 20 | Blocks 5–6: several `dbt build` runs (CLI + Cosmos), days 4–5 full chain + rerun of day 5, exports, DEV clone + dbt dev build, Time Travel and governance demos |
 
 ### Per warehouse (ACCOUNT_USAGE, filled the next day)
 
+Read with `make costs` (role `R_PIPELINE_ADMIN` + database role
+`SNOWFLAKE.USAGE_VIEWER`, see `snowflake/02_delivery_grants.sql`).
+
 | Period | WH_LOAD | WH_TRANSFORM | Total credits | Measured on | Notes |
 |---|---:|---:|---:|---|---|
-| _to be filled from the queries above_ | | | | | |
+| 2026-12-05 (partial day) | 0.5077 | 0.8885 | 1.3962 | 2026-12-05 13:28 WIB | compute 1.3271 + cloud services 0.0691. `ACCOUNT_USAGE` lags up to 3 h, so the last hours are missing; re-run `make costs` the next day for the full day |
+
+`CREDITS_USED` includes cloud services before the daily 10 % adjustment, so the
+billed amount can be lower. Storage (`DATABASE_STORAGE_USAGE_HISTORY`) had no
+rows yet on the same day.
+
+### What one business day costs (estimate from the runs above, not a bill)
+
+Blocks 3–6 processed 5 business days plus several reruns and one-off demos for
+≈1.4 credits in total (≈0.28 credits per business day on average, reruns and
+demos included). Both warehouses are XS (1 credit / hour while running) and suspend
+after 60 s idle.

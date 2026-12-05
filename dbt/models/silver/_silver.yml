@@ -1,0 +1,83 @@
+version: 2
+
+models:
+  - name: stg_dealer_parts_sales
+    description: Cleaned parts sales lines (one row per source + invoice + line).
+    columns:
+      - name: sales_line_id
+        data_tests: [unique, not_null]
+      - name: sold_at_wib
+        description: Sale time in WIB; every feed format and the injected fallback format must parse.
+        data_tests: [not_null]
+      - name: dealer_code
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_dealers'), field: dealer_code}
+      - name: currency
+        data_tests:
+          - accepted_values:
+              arguments: {values: ['JPY', 'USD']}
+      - name: qty
+        description: Missing in ~2 % of lines (injected); flagged by is_qty_missing.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: part_no
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('stg_parts_catalog'), field: part_no}
+
+  - name: stg_parts_catalog
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments: {combination_of_columns: [part_no, business_date]}
+    columns:
+      - name: unit_price
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, inclusive: false}
+
+  - name: stg_dealers
+    columns:
+      - name: dealer_code
+        data_tests: [unique, not_null]
+
+  - name: stg_customers
+    description: Contains PII (full_name, phone, email). Not granted to R_ANALYST.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+
+  - name: stg_vehicles
+    columns:
+      - name: vehicle_id
+        data_tests: [unique, not_null]
+      - name: vin
+        data_tests: [unique, not_null]
+
+  - name: stg_service_work_orders
+    columns:
+      - name: work_order_id
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments: {values: ['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED']}
+
+  - name: stg_service_lines
+    columns:
+      - name: line_id
+        data_tests: [unique, not_null]
+      - name: work_order_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('stg_service_work_orders'), field: work_order_id}
+
+  - name: stg_fx_rates
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments: {combination_of_columns: [rate_date, base_currency, quote_currency]}

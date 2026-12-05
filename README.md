@@ -2,48 +2,62 @@
 
 > **Portfolio demo — synthetic data, not client work.**
 
-An end-to-end ELT platform for a fictional automotive dealer & spare-parts network.
-It ingests multi-format daily dealer files (CSV / XLSX / JSON / Parquet), an
-operational Postgres workshop database (incremental) and a public FX-rate API into
-a Snowflake medallion architecture — an Iceberg bronze layer (lakehouse) feeding
-native silver and gold layers (warehouse) — models the data with tested dbt
-(orchestrated by Airflow 3 + Astronomer Cosmos), and delivers governed marts plus
-daily CSV feeds for finance, with cost guardrails (XS warehouses, auto-suspend,
-resource monitors).
+An end-to-end ELT platform for a fictional automotive dealer & spare-parts
+network. It ingests multi-format daily dealer files (CSV / XLSX / JSON /
+Parquet), an operational Postgres workshop database (incremental) and a public
+FX-rate API into an **Iceberg bronze layer** on Snowflake, models it with
+**tested dbt** (orchestrated by **Airflow 3 + Astronomer Cosmos**), and delivers
+governed marts plus a **daily CSV feed for finance** — with cost guardrails
+(XS warehouses, 60 s auto-suspend, a resource monitor).
 
-## Status
-
-Work in progress.
-
-| Block | Scope | State |
-|---|---|---|
-| 1 | Docker stack (Airflow 3.4 + Postgres, LocalExecutor) | done |
-| 2 | Snowflake account setup: roles, warehouses, resource monitor, key-pair service user | done |
-| 3 | Synthetic sources: multi-format dealer files with labelled dirty data, workshop OLTP DB, FX API | done |
-| 4 | Extract-load: files → stage → `COPY INTO` → BRONZE (Iceberg); Postgres + API via dlt; Streams & Tasks `MERGE`; idempotent reruns | done |
-| 5 | dbt SILVER → GOLD with Cosmos | next |
-| 6–7 | Delivery (exports, governance) and polish | planned |
+**Analogy.** Five dealers each send their daily sales in their own format and
+language, like five suppliers delivering to one warehouse with different
+labels. BRONZE is the receiving dock (keep every delivery as it arrived),
+SILVER the sorting room (fix duplicates, wrong labels, mixed date formats),
+GOLD the shop floor (clean shelves finance and analysts use).
 
 ## Architecture
 
-Implemented so far (Blocks 3–4):
-
-```
-generate_daily DAG                      ingest_sources DAG
-------------------                      ------------------
-dealer files (csv/xlsx/json/parquet) -> PUT @STG_DEALER_FILES -> DELETE + COPY INTO -> BRONZE.DEALER_PARTS_SALES,
-  + dirty_labels.json                                                                   PARTS_CATALOG, DEALERS   (Iceberg)
-workshop Postgres (status changes)   -> dlt incremental (updated_at) -> LANDING.OLTP_* --stream--> task MERGE -> BRONZE.CUSTOMERS, VEHICLES,
-                                                                                                                SERVICE_WORK_ORDERS, SERVICE_LINES
-Frankfurter (ECB rates)              -> raw JSON @STG_FX + dlt        -> LANDING.FX_RATES --stream--> task MERGE -> BRONZE.FX_RATES
-                                                                                                   -> check_bronze (unique keys)
+```mermaid
+flowchart LR
+  F["Dealer files<br/>CSV · XLSX · JSON · Parquet"] -- "PUT + COPY INTO" --> B[("BRONZE<br/>Iceberg")]
+  P[("Workshop Postgres")] -- "dlt incremental" --> L["LANDING<br/>change log"]
+  X["FX API (ECB)"] -- "dlt" --> L
+  L -- "Stream + Task MERGE" --> B
+  B -- "dbt (Cosmos)" --> S[("SILVER")] --> G[("GOLD<br/>dims · facts · Dynamic Table<br/>secure view")]
+  G -- "COPY INTO @stage + GET" --> E["Finance CSV<br/>+ manifest"]
 ```
 
-Every step is safe to rerun for the same business day: file loads replace the
-day's rows in one transaction, dlt keeps an incremental cursor, the `MERGE`
-keeps the latest row per key, and the generator skips days already simulated.
-See [DATA_SOURCES.md](DATA_SOURCES.md) and
-[SNOWFLAKE_FEATURES.md](SNOWFLAKE_FEATURES.md).
+Details, DAG list, idempotency table and design decisions:
+[ARCHITECTURE.md](ARCHITECTURE.md). Sources and injected data problems:
+[DATA_SOURCES.md](DATA_SOURCES.md). Snowflake features used (and the ones
+Standard Edition lacks): [SNOWFLAKE_FEATURES.md](SNOWFLAKE_FEATURES.md).
+
+## What it shows
+
+| | |
+|---|---|
+| Config-driven ingestion | one YAML block per dealer feed (`config/sources.yaml`) drives both the generator and the `COPY INTO` builder |
+| Lakehouse + warehouse | BRONZE = Snowflake-managed **Iceberg**; SILVER/GOLD = native tables |
+| Change data | dlt incremental extract → append-only **stream** → **task** `MERGE` (latest row per key) |
+| Modelling | SCD2 customers (dbt snapshot) and part prices, incremental facts, `ASOF JOIN` for FX, 1 **Dynamic Table** |
+| Data quality | 70+ dbt tests, labelled dirty data reconciled in tests, every result stored in `META.DQ_RESULTS` |
+| Governance | 4 roles, **secure view** masks PII for analysts (proof DAG), test that blocks PII in GOLD |
+| Delivery | daily CSV via `COPY INTO @stage` + manifest (row count, SHA-256, `HASH_AGG`) |
+| Operations | zero-copy **DEV clone**, **Time Travel** restore demo, safe reruns end to end |
+| Cost | XS warehouses, auto-suspend 60 s, resource monitor; real credit numbers in [COSTS.md](COSTS.md) |
+
+## Results (measured on 2026-12-05)
+
+- 5 business days, full chain (`generate → ingest → dbt → export`):
+  **253 s per day**; whole stack peaks at **≈2.3 GiB RAM**
+  ([docs/RESOURCE_USAGE.md](docs/RESOURCE_USAGE.md)).
+- Snowflake credits for Blocks 2–6 (incl. reruns and demos): **1.37** on the
+  resource monitor ([COSTS.md](COSTS.md)).
+- Rerunning a whole day leaves every table count unchanged and produces a
+  byte-identical finance CSV.
+- SILVER removed exactly the 19 labelled duplicate lines (769 → 750) and flagged
+  the 18 labelled missing quantities.
 
 ## Tech stack
 
@@ -51,56 +65,120 @@ See [DATA_SOURCES.md](DATA_SOURCES.md) and
 |---|---|---|
 | Apache Airflow | 3.4.0 (image `apache/airflow:3.4.0-python3.12`) | LocalExecutor, official constraints file |
 | Python | 3.12 | |
-| Snowflake provider | 6.20.0 | pinned to Airflow 3.4.0 constraints |
-| Postgres provider | 7.1.1 | pinned to Airflow 3.4.0 constraints |
-| Astronomer Cosmos | 1.16.0 | supports Airflow 3.4, dbt Core 1.8–1.12 |
+| Snowflake provider / Postgres provider | 6.20.0 / 7.1.1 | pinned to Airflow 3.4.0 constraints |
+| Astronomer Cosmos | 1.16.0 | `DbtTaskGroup`, `TestBehavior.BUILD`, dbt as subprocess |
+| dbt-core / dbt-snowflake | 1.12.8 / 1.12.6 | own virtualenv, fully locked (`docker/constraints-dbt.txt`) |
+| dbt_utils | 1.4.2 | |
 | dlt | 1.33.0 | extras: snowflake, postgres |
-| Faker | 40.69.0 | `id_ID` locale for synthetic customers |
-| pandas / pyarrow / openpyxl | 3.1.0 / 25.0.1 / 3.1.5 | file generation and XLSX → Parquet |
-| dbt-core / dbt-snowflake | 1.12.8 / 1.12.6 | isolated venv `/opt/dbt_venv` |
+| Faker / pandas / pyarrow / openpyxl | 40.69.0 / 3.1.0 / 25.0.1 / 3.1.5 | synthetic data, XLSX → Parquet |
 | Postgres | 16.16 | Airflow metadata + `workshop_oltp` source DB |
+| ruff / sqlfluff / pytest | 0.17.6 / 4.6.0 / 9.2.0 | CI |
 
 ## How to run
 
 Requirements: Docker Engine + Compose v2, GNU make, `openssl`, and a Snowflake
-account prepared with `snowflake/00_account_setup.sql` (run by an admin in
-Snowsight; see the comments in that file).
+account (a trial works; Standard Edition is enough).
 
-```bash
-cp .env.example .env          # fill in every CHANGE_ME value
-git config core.hooksPath .githooks   # enable the gitleaks pre-commit hook
-make build                    # build the Airflow image
-make up                       # start and wait until healthy
-open http://localhost:8085    # Airflow UI (credentials from .env)
-make test                     # pytest inside the container (DAGs, generator, COPY builder)
-make trigger DAG=healthcheck_local
-make deploy-sql               # create Snowflake objects + BRONZE Iceberg tables
-make demo-data                # generate + ingest 2026-12-01..03 (or DAYS="2026-12-04")
-make stats                    # RAM / CPU snapshot
-make down                     # stop (data volumes are kept)
-```
+1. **Snowflake (once, by an admin in Snowsight, "Run All")**
+   - `snowflake/00_account_setup.sql` — roles, warehouses, resource monitor,
+     database, service user (paste the public key from `secrets/README.md`).
+   - `snowflake/02_delivery_grants.sql` — DEV clone, analyst warehouse, proof
+     role, usage views.
+2. **Local stack**
+   ```bash
+   cp .env.example .env                  # fill in every CHANGE_ME value
+   git config core.hooksPath .githooks   # gitleaks pre-commit hook
+   make build && make up                 # Airflow UI: http://localhost:8085
+   make deploy-sql                       # stages, formats, BRONZE Iceberg tables, grants
+   ```
+3. **Data**
+   ```bash
+   make demo                             # 2026-12-01..03: generate -> ingest -> dbt -> export
+   make demo DAYS="2026-12-04 2026-12-05"
+   ```
+4. **Demos and checks**
+   ```bash
+   make governance-proof   # secure view as R_TRANSFORMER vs R_ANALYST
+   make dev-clone          # DEALER_DEV zero-copy clone + dbt --target dev
+   make recovery-demo      # Time Travel restore, DROP/UNDROP
+   make costs              # credits from ACCOUNT_USAGE
+   make test lint stats    # pytest, ruff + sqlfluff, RAM snapshot
+   ```
 
-Measured memory footprint: see [docs/RESOURCE_USAGE.md](docs/RESOURCE_USAGE.md).
+Exports land in `exports/finance/dt=YYYY-MM-DD/` (CSV + `manifest.json`) and in
+`@DEALER_PROD.EXPORT.STG_FINANCE`. `make help` lists every target.
+
+## CI
+
+`.github/workflows/ci.yml`: ruff, sqlfluff (Snowflake DDL + dbt models/tests),
+pytest with Airflow 3.4 (DAG integrity incl. the Cosmos DAG), `dbt deps` +
+`dbt parse`. None of this needs Snowflake, so CI keeps working after the trial.
+A `dbt build --target dev` job runs only when the repository variable
+`SNOWFLAKE_CI_ENABLED` is `true` (secrets `SNOWFLAKE_ACCOUNT`,
+`SNOWFLAKE_USER`, `SNOWFLAKE_PRIVATE_KEY`).
+`.github/workflows/dbt-docs-pages.yml` publishes dbt docs (lineage) to GitHub
+Pages (enable Pages with source "GitHub Actions").
 
 ## Repository layout
 
 ```
-docker/       Docker Compose stack (Airflow 3 + Postgres) and image build files
-config/       Config-driven source definitions
-generator/    Synthetic dealer data generator
-oltp/         Workshop (OLTP) database schema and status simulation
-ingestion/    dlt pipelines and file loaders (PUT / COPY INTO)
-dags/         Airflow DAGs
-dbt/          dbt project (silver / gold models, snapshots, tests)
-snowflake/    Snowflake DDL scripts (account setup, objects, teardown)
-tests/        pytest suite
-docs/         Diagrams, screenshots, resource notes
-secrets/      Local-only key material (git-ignored, see secrets/README.md)
+config/       sources.yaml — every feed, entity, OLTP table and the FX source
+generator/    synthetic dealer files (seeded) + workshop day simulation
+oltp/         workshop database schema
+ingestion/    file loader (PUT/COPY), dlt pipelines, finance export, cost report
+dags/         Airflow DAGs (see ARCHITECTURE.md)
+dbt/          models/silver, models/gold, snapshots, tests, macros
+snowflake/    numbered DDL scripts (00/02 run by an admin, 10/20/30/40 by Airflow)
+docker/       Compose stack, image, pinned requirements
+tests/        pytest (DAG integrity, generator, COPY builder, export)
+ci/           sqlfluff stand-ins for dbt_utils (lint only)
+docs/         resource measurements
+secrets/      local-only key material (git-ignored, see secrets/README.md)
 ```
 
 ## Limitations
 
-_TBD (Snowflake Standard Edition, trial account)._
+- **Standard Edition / trial:** no masking or row access policies, no
+  materialized views, no Data Metric Functions, Time Travel max 1 day, no
+  external network access (so Airflow fetches the FX API). Workarounds are
+  listed in [SNOWFLAKE_FEATURES.md](SNOWFLAKE_FEATURES.md).
+- Data volumes are small (hundreds of rows per day) — the point is the design,
+  not scale. `SCALE` in `.env` multiplies volumes.
+- Runs on one PC with LocalExecutor; no high availability.
+- Parts stock movement covers outbound movements only (no inbound feed yet).
+- The planned bonus (same dbt project as a *dbt Project on Snowflake*) is not
+  built.
+
+## Production notes
+
+What would change before running this for a real client:
+
+1. **Secrets.** The private key is a file mounted read-only from `secrets/`.
+   In production it would live in a secret manager (e.g. AWS Secrets Manager,
+   Azure Key Vault, HashiCorp Vault) and reach Airflow through an
+   [Airflow secrets backend](https://airflow.apache.org/docs/apache-airflow/stable/security/secrets/secrets-backend/index.html),
+   so no key or connection string sits on disk or in environment variables.
+2. **Key rotation.** Snowflake allows two public keys per user
+   (`RSA_PUBLIC_KEY` and `RSA_PUBLIC_KEY_2`). Rotation without downtime: set the
+   new key in the free slot, switch the clients, then unset the old one
+   ([key-pair rotation](https://docs.snowflake.com/en/user-guide/key-pair-auth)).
+3. **Prefer workload identity over long-lived keys.** Snowflake
+   [workload identity federation](https://docs.snowflake.com/en/user-guide/workload-identity-federation)
+   lets a workload authenticate with its platform identity (AWS IAM role,
+   Microsoft Entra ID, Google Cloud service account, GitHub/GitLab OIDC), which
+   removes stored passwords and key pairs altogether. On a cloud-hosted Airflow
+   or in CI this would replace the key file.
+4. **Separate deploy and runtime identities.** Here `SVC_AIRFLOW` also holds
+   `R_PIPELINE_ADMIN` so one `make` command can deploy DDL — a demo shortcut.
+   In production, DDL would be deployed by a CI/CD identity (e.g. on merge to
+   main), and the runtime user would only have `R_LOADER` / `R_TRANSFORMER`.
+   The same applies to `R_ANALYST`, granted to the service user only to run
+   the governance proof.
+
+## Credits
+
+The initial project structure was inspired by the Dibimbing data-engineering
+project template. All code, data and design in this repository are original.
 
 ## License
 

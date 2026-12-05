@@ -1,0 +1,22 @@
+# SQL lint config (sqlfluff 4.6.0). Used by CI and `make lint`.
+[sqlfluff]
+dialect = snowflake
+templater = jinja
+max_line_length = 120
+# Excluded on purpose:
+#   LT01 / LT02 - column-aligned DDL and hand-indented CTEs are kept for readability
+#   CP02        - identifiers are UPPER in Snowflake DDL and lower in dbt models by design
+#   RF04        - column names such as city / model / rate come from the source systems
+exclude_rules = LT01, LT02, CP02, RF04
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+load_macros_from_path = dbt/macros
+# Stand-ins for dbt_utils and `target` (lint only, see the module docstrings).
+library_path = ci/sqlfluff_library
+
+[sqlfluff:indentation]
+tab_space_size = 4
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = consistent

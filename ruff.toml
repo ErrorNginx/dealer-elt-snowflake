@@ -1,0 +1,12 @@
+# ruff 0.17.6 — used by CI and `make lint`.
+target-version = "py312"
+line-length = 120
+extend-exclude = ["dbt/dbt_packages", "dbt/target", "data", "exports", "logs"]
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "BLE", "ISC", "SIM"]
+
+[lint.per-file-ignores]
+# DAG demo tasks catch any error on purpose: an expected failure is the proof.
+"dags/governance_proof.py" = ["BLE001"]
+"dags/snowflake_recovery_demo.py" = ["BLE001"]

@@ -3,6 +3,7 @@
 Runs, in order, with the ``snowflake_admin`` connection (role R_PIPELINE_ADMIN):
   - ``snowflake/10_objects.sql``  file formats, stages, META tables
   - ``snowflake/20_bronze.sql``   BRONZE Iceberg tables (+ grants)
+  - ``snowflake/40_transform_grants.sql``  extra schema privileges for dbt
 Both scripts are idempotent (CREATE ... IF NOT EXISTS), so re-running is safe.
 
 ``30_streams_tasks.sql`` is applied by ``ingest_sources`` (it needs the LANDING
@@ -18,7 +19,7 @@ from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from airflow.sdk import chain, dag
 
 SQL_DIR = "/opt/airflow/project/snowflake"
-SCRIPTS = ["10_objects.sql", "20_bronze.sql"]
+SCRIPTS = ["10_objects.sql", "20_bronze.sql", "40_transform_grants.sql"]
 
 
 @dag(

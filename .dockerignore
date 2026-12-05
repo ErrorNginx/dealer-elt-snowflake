@@ -2,3 +2,4 @@
 *
 !docker/requirements-airflow.txt
 !docker/requirements-dbt.txt
+!docker/constraints-dbt.txt

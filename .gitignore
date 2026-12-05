@@ -72,3 +72,8 @@ data/
 .idea/
 .DS_Store
 *.swp
+
+# CI-only local folders
+.dbt_venv/
+.airflow/
+site/

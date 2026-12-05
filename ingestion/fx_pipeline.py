@@ -11,7 +11,7 @@ The Snowflake trial has no external network access, so Airflow fetches the API:
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import dlt
@@ -25,7 +25,7 @@ from ingestion.snowflake_utils import dlt_snowflake_credentials, hook
 def fetch_rates(day: date) -> tuple[list[dict], list[tuple[str, dict]]]:
     cfg = load_config()["fx"]
     start = day - timedelta(days=cfg["lookback_days"])
-    fetched_at = datetime.now(timezone.utc)
+    fetched_at = datetime.now(UTC)
     rows, raw = [], []
     for base in cfg["bases"]:
         resp = requests.get(

@@ -1,0 +1,103 @@
+version: 2
+
+models:
+  - name: dim_date
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
+
+  - name: dim_dealer
+    columns:
+      - name: dealer_code
+        data_tests: [unique, not_null]
+
+  - name: dim_part
+    description: SCD2 on price (valid_from inclusive, valid_to exclusive, null = current).
+    columns:
+      - name: part_key
+        data_tests: [unique, not_null]
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments: {expression: "valid_to is null or valid_to > valid_from"}
+
+  - name: dim_customer
+    description: SCD2 from snap_customers. No PII.
+    columns:
+      - name: customer_key
+        data_tests: [unique, not_null]
+
+  - name: dim_vehicle
+    columns:
+      - name: vehicle_id
+        data_tests: [unique, not_null]
+
+  - name: fct_parts_sales
+    description: Parts sales lines with IDR amounts (incremental, rebuilt per business day).
+    columns:
+      - name: sales_line_id
+        data_tests: [unique, not_null]
+      - name: dealer_code
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_dealer'), field: dealer_code}
+      - name: part_key
+        description: Catalog version valid on the sale date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_part'), field: part_key}
+      - name: fx_rate_to_idr
+        data_tests: [not_null]
+      - name: sale_date
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_day}
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments: {expression: "amount_idr >= 0 or qty is null"}
+
+  - name: fct_service_orders
+    columns:
+      - name: work_order_id
+        data_tests: [unique, not_null]
+      - name: dealer_code
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_dealer'), field: dealer_code}
+      - name: vehicle_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_vehicle'), field: vehicle_id}
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments: {expression: "(status = 'DONE') = (turnaround_hours is not null)"}
+
+  - name: fct_service_lines
+    columns:
+      - name: line_id
+        data_tests: [unique, not_null]
+      - name: work_order_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('fct_service_orders'), field: work_order_id}
+
+  - name: agg_daily_dealer_revenue_idr
+    description: Dynamic Table, read by the finance CSV export.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments: {combination_of_columns: [revenue_date, dealer_code]}
+
+  - name: agg_service_turnaround
+    columns:
+      - name: dealer_code
+        data_tests: [unique, not_null]
+
+  - name: agg_parts_stock_movement
+
+  - name: v_customer_safe
+    description: >
+      Secure view. full_name / phone / email are masked unless CURRENT_ROLE()
+      is R_TRANSFORMER or R_PIPELINE_ADMIN.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]

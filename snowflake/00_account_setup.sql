@@ -206,6 +206,11 @@ GRANT SELECT ON FUTURE ICEBERG TABLES IN SCHEMA DEALER_PROD.BRONZE TO ROLE R_TRA
 -- Tasks run with their owner's privileges; the owner needs EXECUTE TASK.
 GRANT EXECUTE TASK ON ACCOUNT TO ROLE R_PIPELINE_ADMIN;
 
+-- ---------- 6c. Block 6: DEV clone, analyst warehouse ----------
+-- (same as 02_delivery_grants.sql items 1-2)
+GRANT CREATE DATABASE ON ACCOUNT TO ROLE R_PIPELINE_ADMIN;
+GRANT USAGE ON WAREHOUSE WH_TRANSFORM TO ROLE R_ANALYST;
+
 
 /* -----------------------------------------------------------------------------
    7. Service user SVC_AIRFLOW (key-pair only, no password)

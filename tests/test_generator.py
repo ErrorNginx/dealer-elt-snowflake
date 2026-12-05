@@ -66,8 +66,8 @@ def test_price_changes_are_reproducible():
     day1 = master.parts_catalog(seed, scale, start_date(cfg), date(2026, 12, 1))
     day3 = master.parts_catalog(seed, scale, start_date(cfg), date(2026, 12, 3))
     assert day3 == master.parts_catalog(seed, scale, start_date(cfg), date(2026, 12, 3))
-    changed = [a for a, b in zip(day1, day3) if a["unit_price"] != b["unit_price"]]
-    assert changed and all(b["effective_date"] > "2026-12-01" for a, b in zip(day1, day3)
+    changed = [a for a, b in zip(day1, day3, strict=True) if a["unit_price"] != b["unit_price"]]
+    assert changed and all(b["effective_date"] > "2026-12-01" for a, b in zip(day1, day3, strict=True)
                            if a["unit_price"] != b["unit_price"])
 
 

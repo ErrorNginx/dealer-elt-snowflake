@@ -1,0 +1,55 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: >
+      BRONZE layer: Snowflake-managed Iceberg tables loaded by Airflow
+      (file feeds via COPY INTO; workshop DB and FX via dlt + stream/task MERGE).
+    database: "{{ target.database }}"
+    schema: BRONZE
+    config:
+      freshness:
+        warn_after: {count: 2, period: day}
+        error_after: {count: 7, period: day}
+    tables:
+      - name: dealer_parts_sales
+        description: Daily parts sales lines from 5 dealers, raw VARCHAR, one row per file row.
+        config:
+          loaded_at_field: _loaded_at
+      - name: parts_catalog
+        description: Daily HQ parts catalog (full snapshot per business day).
+        config:
+          loaded_at_field: _loaded_at
+      - name: dealers
+        description: Daily HQ dealer master (full snapshot per business day).
+        config:
+          loaded_at_field: _loaded_at
+      - name: customers
+        description: Workshop customers (latest version per key). Contains PII.
+        config:
+          loaded_at_field: _merged_at
+        columns:
+          - name: customer_id
+            data_tests: [unique, not_null]
+      - name: vehicles
+        config:
+          loaded_at_field: _merged_at
+        columns:
+          - name: vehicle_id
+            data_tests: [unique, not_null]
+      - name: service_work_orders
+        config:
+          loaded_at_field: _merged_at
+        columns:
+          - name: work_order_id
+            data_tests: [unique, not_null]
+      - name: service_lines
+        config:
+          loaded_at_field: _merged_at
+        columns:
+          - name: line_id
+            data_tests: [unique, not_null]
+      - name: fx_rates
+        description: ECB reference rates (Frankfurter), JPY/USD -> IDR, working days only.
+        config:
+          loaded_at_field: _merged_at

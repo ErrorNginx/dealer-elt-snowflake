@@ -66,8 +66,19 @@ x-airflow-common: &airflow-common
       "role": "${SNOWFLAKE_ADMIN_ROLE:-R_PIPELINE_ADMIN}", "warehouse": "${SNOWFLAKE_WAREHOUSE:-}",
       "private_key_file": "${SNOWFLAKE_PRIVATE_KEY_PATH:-}",
       "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:admin", "TIMEZONE": "UTC"}}}
+    # Read-only analyst role: used only by DAG governance_proof (needs
+    # snowflake/02_delivery_grants.sql item 3).
+    AIRFLOW_CONN_SNOWFLAKE_ANALYST: >-
+      {"conn_type": "snowflake", "login": "${SNOWFLAKE_USER:-}",
+      "password": "${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}", "schema": "GOLD",
+      "extra": {"account": "${SNOWFLAKE_ACCOUNT:-}", "database": "${SNOWFLAKE_DATABASE:-}",
+      "role": "R_ANALYST", "warehouse": "${SNOWFLAKE_WAREHOUSE:-WH_TRANSFORM}",
+      "private_key_file": "${SNOWFLAKE_PRIVATE_KEY_PATH:-}",
+      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:analyst", "TIMEZONE": "UTC"}}}
     # Plain variables for dbt/profiles.yml (env_var()) and later dlt pipelines.
     SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
+    # Synthetic data volume multiplier (config/sources.yaml business.scale).
+    SCALE: ${SCALE:-1}
     SNOWFLAKE_USER: ${SNOWFLAKE_USER:-}
     SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-}
     SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-}
@@ -89,6 +100,7 @@ x-airflow-common: &airflow-common
     - ../snowflake:/opt/airflow/project/snowflake:ro
     - ../oltp:/opt/airflow/project/oltp:ro
     - ../data:/opt/airflow/project/data
+    - ../exports:/opt/airflow/project/exports
     - ../secrets:/opt/airflow/secrets:ro
   user: "${AIRFLOW_UID:-50000}:0"
   restart: unless-stopped
