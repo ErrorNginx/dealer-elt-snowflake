@@ -1,5 +1,9 @@
 SHELL := /bin/bash
-COMPOSE := docker compose --env-file .env -f docker/docker-compose.yml
+# Compose gives shell variables precedence over --env-file. Unset every key that
+# .env defines so .env is always the single source of truth (a stale `export`
+# in the terminal can otherwise silently override it).
+ENV_KEYS := $(shell sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' .env 2>/dev/null)
+COMPOSE := env $(addprefix -u ,$(ENV_KEYS)) docker compose --env-file .env -f docker/docker-compose.yml
 EXEC := $(COMPOSE) exec -T airflow-scheduler
 
 .DEFAULT_GOAL := help

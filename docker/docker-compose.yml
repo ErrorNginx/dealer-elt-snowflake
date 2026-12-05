@@ -51,21 +51,21 @@ x-airflow-common: &airflow-common
       "extra": {"account": "${SNOWFLAKE_ACCOUNT:-}", "database": "${SNOWFLAKE_DATABASE:-}",
       "role": "${SNOWFLAKE_ROLE:-}", "warehouse": "${SNOWFLAKE_WAREHOUSE:-}",
       "private_key_file": "${SNOWFLAKE_PRIVATE_KEY_PATH:-}",
-      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:transformer"}}}
+      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:transformer", "TIMEZONE": "UTC"}}}
     AIRFLOW_CONN_SNOWFLAKE_LOADER: >-
       {"conn_type": "snowflake", "login": "${SNOWFLAKE_USER:-}",
       "password": "${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}", "schema": "LANDING",
       "extra": {"account": "${SNOWFLAKE_ACCOUNT:-}", "database": "${SNOWFLAKE_DATABASE:-}",
       "role": "${SNOWFLAKE_LOADER_ROLE:-R_LOADER}", "warehouse": "${SNOWFLAKE_LOADER_WAREHOUSE:-WH_LOAD}",
       "private_key_file": "${SNOWFLAKE_PRIVATE_KEY_PATH:-}",
-      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:loader"}}}
+      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:loader", "TIMEZONE": "UTC"}}}
     AIRFLOW_CONN_SNOWFLAKE_ADMIN: >-
       {"conn_type": "snowflake", "login": "${SNOWFLAKE_USER:-}",
       "password": "${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}",
       "extra": {"account": "${SNOWFLAKE_ACCOUNT:-}", "database": "${SNOWFLAKE_DATABASE:-}",
       "role": "${SNOWFLAKE_ADMIN_ROLE:-R_PIPELINE_ADMIN}", "warehouse": "${SNOWFLAKE_WAREHOUSE:-}",
       "private_key_file": "${SNOWFLAKE_PRIVATE_KEY_PATH:-}",
-      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:admin"}}}
+      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:admin", "TIMEZONE": "UTC"}}}
     # Plain variables for dbt/profiles.yml (env_var()) and later dlt pipelines.
     SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
     SNOWFLAKE_USER: ${SNOWFLAKE_USER:-}

@@ -69,6 +69,14 @@ SHOW RESOURCE MONITORS LIKE 'RM_%';
 
 ## Measured usage
 
+### Resource monitor snapshots (`SHOW RESOURCE MONITORS`, real time)
+
+| Measured at | Monitor | Used credits | Quota | What ran |
+|---|---|---:|---:|---|
+| 2026-12-05 ~11:21 WIB | RM_DEALER_ELT | 0.07 | 20 | Block 2: `10_objects.sql` deploy (metadata only), `dbt debug`, one `snowflake_healthcheck` run, verification queries |
+
+### Per warehouse (ACCOUNT_USAGE, filled the next day)
+
 | Period | WH_LOAD | WH_TRANSFORM | Total credits | Measured on | Notes |
 |---|---:|---:|---:|---|---|
 | _to be filled from the queries above_ | | | | | |
