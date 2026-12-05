@@ -1,0 +1,50 @@
+SHELL := /bin/bash
+COMPOSE := docker compose --env-file .env -f docker/docker-compose.yml
+EXEC := $(COMPOSE) exec -T airflow-scheduler
+
+.DEFAULT_GOAL := help
+.PHONY: help check-env build up down ps logs restart test trigger stats clean clean-all
+
+help: ## Show available targets
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n",$$1,$$2}'
+
+check-env:
+	@test -f .env || { echo "Missing .env -> cp .env.example .env and fill it in"; exit 1; }
+
+build: check-env ## Build the Airflow image
+	$(COMPOSE) build
+
+up: check-env ## Start the stack and wait until all services are healthy
+	@mkdir -p logs
+	$(COMPOSE) up -d --wait
+
+down: check-env ## Stop and remove containers (volumes are kept)
+	$(COMPOSE) down
+
+ps: check-env ## List services and health
+	$(COMPOSE) ps
+
+logs: check-env ## Follow logs (optionally: make logs S=airflow-scheduler)
+	$(COMPOSE) logs -f --tail=100 $(S)
+
+restart: check-env ## Restart Airflow services
+	$(COMPOSE) restart airflow-apiserver airflow-scheduler airflow-dag-processor airflow-triggerer
+
+test: check-env ## Run pytest inside the scheduler container
+	$(EXEC) pytest -q /opt/airflow/project/tests
+
+trigger: check-env ## Unpause + trigger a DAG: make trigger DAG=healthcheck_local
+	@test -n "$(DAG)" || { echo "Usage: make trigger DAG=<dag_id>"; exit 1; }
+	$(EXEC) airflow dags unpause $(DAG)
+	$(EXEC) airflow dags trigger $(DAG)
+
+stats: ## One-shot RAM/CPU snapshot of this project's containers
+	@docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}' \
+		$$(docker ps -q --filter label=com.docker.compose.project=dealer-elt)
+
+clean: check-env ## Stop and remove containers + orphans (volumes are kept)
+	$(COMPOSE) down --remove-orphans
+
+clean-all: check-env ## DANGER: also delete volumes (Postgres data). Asks for confirmation.
+	@read -r -p "Delete ALL dealer-elt volumes incl. Postgres data? Type 'yes': " ans; \
+	if [ "$$ans" = "yes" ]; then $(COMPOSE) down -v --remove-orphans; else echo "Aborted."; fi

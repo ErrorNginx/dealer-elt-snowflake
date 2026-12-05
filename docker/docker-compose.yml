@@ -1,0 +1,182 @@
+# Dealer ELT — local stack: Postgres + Airflow 3 (LocalExecutor).
+#
+# Derived from the official Airflow 3.4.0 docker-compose.yaml
+#   https://airflow.apache.org/docs/apache-airflow/3.4.0/docker-compose.yaml
+# and trimmed for a 16 GB workstation:
+#   - CeleryExecutor -> LocalExecutor; removed redis, airflow-worker, flower, airflow-cli
+#   - example DAGs off, 1 API-server worker, 1 DAG-parsing process, low parallelism
+#   - per-container memory limits (see docs/RESOURCE_USAGE.md)
+#   - one Postgres hosts both the Airflow metadata DB and the workshop_oltp source DB
+#
+# Run from repo root via the Makefile (it passes --env-file .env).
+
+name: dealer-elt
+
+x-airflow-common: &airflow-common
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile.airflow
+  image: dealer-elt-airflow:3.4.0-py3.12
+  environment: &airflow-common-env
+    # --- core ---
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://${POSTGRES_AIRFLOW_USER:?}:${POSTGRES_AIRFLOW_PASSWORD:?}@postgres:5432/${POSTGRES_AIRFLOW_DB:?}
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?set AIRFLOW_FERNET_KEY in .env}
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?set AIRFLOW_JWT_SECRET in .env}
+    AIRFLOW__API_AUTH__JWT_ISSUER: airflow
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY:?set AIRFLOW_API_SECRET_KEY in .env}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # --- RAM / CPU budget ---
+    AIRFLOW__CORE__PARALLELISM: "4"
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "4"
+    AIRFLOW__CORE__MAX_ACTIVE_RUNS_PER_DAG: "1"
+    AIRFLOW__API__WORKERS: "1"
+    AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES: "1"
+    # --- connections (env-var connections are never stored in the metadata DB) ---
+    AIRFLOW_CONN_WORKSHOP_OLTP: >-
+      {"conn_type": "postgres", "host": "postgres", "port": 5432,
+      "login": "${OLTP_DB_USER:?}", "password": "${OLTP_DB_PASSWORD:?}",
+      "schema": "${OLTP_DB_NAME:?}"}
+    # --- project ---
+    DBT_EXECUTABLE_PATH: /opt/dbt_venv/bin/dbt
+    PYTHONPATH: /opt/airflow/project
+  volumes:
+    - ../dags:/opt/airflow/dags
+    - ../logs:/opt/airflow/logs
+    - ../config:/opt/airflow/project/config
+    - ../dbt:/opt/airflow/project/dbt
+    - ../ingestion:/opt/airflow/project/ingestion
+    - ../generator:/opt/airflow/project/generator
+    - ../tests:/opt/airflow/project/tests
+    - ../secrets:/opt/airflow/secrets:ro
+  user: "${AIRFLOW_UID:-50000}:0"
+  restart: unless-stopped
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16.16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: postgres
+      # consumed by postgres-init/01_init.sql via \getenv
+      POSTGRES_AIRFLOW_DB: ${POSTGRES_AIRFLOW_DB:?}
+      POSTGRES_AIRFLOW_USER: ${POSTGRES_AIRFLOW_USER:?}
+      POSTGRES_AIRFLOW_PASSWORD: ${POSTGRES_AIRFLOW_PASSWORD:?}
+      OLTP_DB_NAME: ${OLTP_DB_NAME:?}
+      OLTP_DB_USER: ${OLTP_DB_USER:?}
+      OLTP_DB_PASSWORD: ${OLTP_DB_PASSWORD:?}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1: the temporary server used while init scripts run listens on the
+      # unix socket only, so this stays "unhealthy" until init has fully finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_AIRFLOW_DB}\""]
+      interval: 10s
+      retries: 10
+      start_period: 10s
+    mem_limit: 512m
+    restart: unless-stopped
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8085:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    mem_limit: 1g
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    # LocalExecutor runs task processes (later: dbt via Cosmos, dlt) inside this container.
+    mem_limit: 2g
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    mem_limit: 1g
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-triggerer:
+    <<: *airflow-common
+    command: triggerer
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type TriggererJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    mem_limit: 768m
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -e
+        if [[ -z "${AIRFLOW_UID}" ]]; then
+          echo "WARNING: AIRFLOW_UID not set; files in logs/ will be owned by 50000."
+        fi
+        mkdir -p /opt/airflow/logs
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs
+        # /entrypoint runs DB migration and admin-user creation (see env below).
+        /entrypoint airflow version
+        echo "dbt in isolated venv:"
+        /opt/dbt_venv/bin/dbt --version
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USERNAME:?}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+    user: "0:0"
+    restart: "no"
+
+volumes:
+  postgres-data:
+
+networks:
+  default:
+    name: dealer-elt-net

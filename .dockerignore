@@ -1,0 +1,4 @@
+# Only docker/ is needed at build time; keep secrets and runtime data out of the build context.
+*
+!docker/requirements-airflow.txt
+!docker/requirements-dbt.txt

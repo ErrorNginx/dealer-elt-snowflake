@@ -1,0 +1,35 @@
+# Airflow 3 image for the Dealer ELT project.
+# Base: official Apache Airflow image (Python 3.12).
+ARG AIRFLOW_VERSION=3.4.0
+ARG PYTHON_VERSION=3.12
+FROM apache/airflow:${AIRFLOW_VERSION}-python${PYTHON_VERSION}
+
+ARG AIRFLOW_VERSION=3.4.0
+ARG PYTHON_VERSION=3.12
+
+# ---------------------------------------------------------------------------
+# 1) dbt in its own virtualenv: /opt/dbt_venv
+#    Keeps dbt-core / dbt-snowflake dependencies isolated from Airflow's.
+#    Cosmos will use ExecutionConfig(dbt_executable_path="/opt/dbt_venv/bin/dbt").
+# ---------------------------------------------------------------------------
+USER root
+COPY docker/requirements-dbt.txt /tmp/requirements-dbt.txt
+RUN python -m venv /opt/dbt_venv \
+    && /opt/dbt_venv/bin/pip install --no-cache-dir --upgrade pip==26.2.2 \
+    && /opt/dbt_venv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt \
+    && chown -R airflow:0 /opt/dbt_venv \
+    && rm /tmp/requirements-dbt.txt
+
+# ---------------------------------------------------------------------------
+# 2) Airflow-side packages, resolved against the official constraints file.
+#    apache-airflow is pinned in the requirements file so pip never
+#    up/downgrades Airflow itself (as recommended by the Airflow docs).
+# ---------------------------------------------------------------------------
+USER airflow
+COPY docker/requirements-airflow.txt /tmp/requirements-airflow.txt
+RUN pip install --no-cache-dir \
+      -r /tmp/requirements-airflow.txt \
+      --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+
+ENV DBT_EXECUTABLE_PATH=/opt/dbt_venv/bin/dbt \
+    PYTHONPATH=/opt/airflow/project

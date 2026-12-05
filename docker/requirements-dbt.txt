@@ -1,0 +1,4 @@
+# Installed into a separate virtualenv (/opt/dbt_venv) so dbt's dependency tree
+# never conflicts with Airflow's. Cosmos calls the executable /opt/dbt_venv/bin/dbt.
+dbt-core==1.12.8
+dbt-snowflake==1.12.6

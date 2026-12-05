@@ -1,0 +1,41 @@
+# Resource usage (measured)
+
+All numbers below come from real `docker stats --no-stream` runs (`make stats`),
+not estimates.
+
+## Host
+
+- CPU: Intel i3-10100 (4C/8T), RAM 16 GB (+8 GB swap)
+- Ubuntu 26.04.1, Docker Engine 29.10.1, Compose 5.8.1
+- Other Docker stacks stopped during measurement
+
+## 2026-12-05 10:22–10:24 WIB — Block 1, idle stack
+
+State: all 5 services healthy, `healthcheck_local` ran once a few seconds before
+the first sample, no DAG running during sampling. Three samples, 30 s apart.
+
+| Container | Sample 1 | Sample 2 | Sample 3 | `mem_limit` |
+|---|---:|---:|---:|---:|
+| airflow-scheduler | 375.1 MiB | 375.8 MiB | 376.5 MiB | 2 GiB |
+| airflow-apiserver | 318.9 MiB | 318.8 MiB | 318.8 MiB | 1 GiB |
+| airflow-triggerer | 242.9 MiB | 243.0 MiB | 242.5 MiB | 768 MiB |
+| airflow-dag-processor | 217.9 MiB | 218.1 MiB | 217.9 MiB | 1 GiB |
+| postgres | 57.2 MiB | 56.6 MiB | 56.4 MiB | 512 MiB |
+| **Total** | **≈1,212 MiB** | **≈1,212 MiB** | **≈1,212 MiB** | 5.25 GiB |
+
+Idle CPU: 2–8 % per container (scheduler highest).
+
+### Why these memory limits
+
+- Limits are set well above the measured idle usage (2–9x) so they only act as
+  a safety net against a runaway process, not as a squeeze that causes OOM kills.
+- The **scheduler** gets the largest limit (2 GiB) because with LocalExecutor
+  every task process (later: dbt via Cosmos, dlt loads, pandas) runs inside it.
+- RAM savers applied in `docker/docker-compose.yml`: LocalExecutor (no Celery,
+  Redis, worker, Flower), `AIRFLOW__API__WORKERS=1`,
+  `AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES=1`, `AIRFLOW__CORE__PARALLELISM=4`,
+  example DAGs disabled.
+
+### Not measured yet
+
+- Peak usage while dbt / dlt tasks run (to be recorded in Blocks 4–5).
