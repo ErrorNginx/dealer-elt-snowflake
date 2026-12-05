@@ -79,9 +79,10 @@ governance-proof: check-env ## Query the secure view as R_TRANSFORMER and as R_A
 costs: check-env ## Credits from ACCOUNT_USAGE (needs SNOWFLAKE.USAGE_VIEWER, see 02_delivery_grants.sql)
 	$(EXEC) python -m ingestion.cost_report
 
-lint: ## ruff + sqlfluff in a throwaway container (same pinned versions as CI)
+lint: ## ruff + sqlfluff + actionlint (GitHub workflows) in throwaway containers
 	docker run --rm -v "$$PWD":/src:ro -w /src python:3.12-slim bash -c \
 		'pip install -q --root-user-action=ignore ruff==0.17.6 sqlfluff==4.6.0 && ruff check --no-cache . && sqlfluff lint snowflake dbt/models dbt/tests'
+	docker run --rm -v "$$PWD":/repo:ro -w /repo rhysd/actionlint:1.7.12 -no-color -oneline
 
 dbt-debug: check-env ## Check dbt profile + Snowflake connection (target prod)
 	$(EXEC) bash -c 'cd /opt/airflow/project/dbt && $$DBT_EXECUTABLE_PATH debug'

@@ -25,7 +25,7 @@ jobs:
       DBT_PROFILES_DIR: ${{ github.workspace }}/dbt
       SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT || 'ci-placeholder' }}
       SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER || 'ci-placeholder' }}
-      SNOWFLAKE_PRIVATE_KEY_PATH: ${{ runner.temp }}/rsa_key.p8
+      SNOWFLAKE_PRIVATE_KEY_PATH: /tmp/snowflake/rsa_key.p8
       HAS_SNOWFLAKE: ${{ vars.SNOWFLAKE_CI_ENABLED == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -39,6 +39,7 @@ jobs:
           KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
         run: |
           umask 077
+          mkdir -p "$(dirname "$SNOWFLAKE_PRIVATE_KEY_PATH")"
           printf '%s\n' "$KEY" > "$SNOWFLAKE_PRIVATE_KEY_PATH"
       - name: dbt docs generate
         working-directory: dbt
