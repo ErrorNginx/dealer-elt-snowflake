@@ -41,8 +41,42 @@ x-airflow-common: &airflow-common
       {"conn_type": "postgres", "host": "postgres", "port": 5432,
       "login": "${OLTP_DB_USER:?}", "password": "${OLTP_DB_PASSWORD:?}",
       "schema": "${OLTP_DB_NAME:?}"}
+    # Snowflake, key-pair auth (apache-airflow-providers-snowflake 6.20.0 fields):
+    #   login = user, password = private-key passphrase (empty = unencrypted key),
+    #   extra.private_key_file = key path inside the container (secrets/ is mounted :ro).
+    # One connection per role; the service user has DEFAULT_SECONDARY_ROLES = ().
+    AIRFLOW_CONN_SNOWFLAKE_DEFAULT: >-
+      {"conn_type": "snowflake", "login": "${SNOWFLAKE_USER:-}",
+      "password": "${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}", "schema": "META",
+      "extra": {"account": "${SNOWFLAKE_ACCOUNT:-}", "database": "${SNOWFLAKE_DATABASE:-}",
+      "role": "${SNOWFLAKE_ROLE:-}", "warehouse": "${SNOWFLAKE_WAREHOUSE:-}",
+      "private_key_file": "${SNOWFLAKE_PRIVATE_KEY_PATH:-}",
+      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:transformer"}}}
+    AIRFLOW_CONN_SNOWFLAKE_LOADER: >-
+      {"conn_type": "snowflake", "login": "${SNOWFLAKE_USER:-}",
+      "password": "${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}", "schema": "LANDING",
+      "extra": {"account": "${SNOWFLAKE_ACCOUNT:-}", "database": "${SNOWFLAKE_DATABASE:-}",
+      "role": "${SNOWFLAKE_LOADER_ROLE:-R_LOADER}", "warehouse": "${SNOWFLAKE_LOADER_WAREHOUSE:-WH_LOAD}",
+      "private_key_file": "${SNOWFLAKE_PRIVATE_KEY_PATH:-}",
+      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:loader"}}}
+    AIRFLOW_CONN_SNOWFLAKE_ADMIN: >-
+      {"conn_type": "snowflake", "login": "${SNOWFLAKE_USER:-}",
+      "password": "${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}",
+      "extra": {"account": "${SNOWFLAKE_ACCOUNT:-}", "database": "${SNOWFLAKE_DATABASE:-}",
+      "role": "${SNOWFLAKE_ADMIN_ROLE:-R_PIPELINE_ADMIN}", "warehouse": "${SNOWFLAKE_WAREHOUSE:-}",
+      "private_key_file": "${SNOWFLAKE_PRIVATE_KEY_PATH:-}",
+      "session_parameters": {"QUERY_TAG": "dealer-elt:airflow:admin"}}}
+    # Plain variables for dbt/profiles.yml (env_var()) and later dlt pipelines.
+    SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
+    SNOWFLAKE_USER: ${SNOWFLAKE_USER:-}
+    SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-}
+    SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-}
+    SNOWFLAKE_DATABASE: ${SNOWFLAKE_DATABASE:-}
+    SNOWFLAKE_PRIVATE_KEY_PATH: ${SNOWFLAKE_PRIVATE_KEY_PATH:-}
+    SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}
     # --- project ---
     DBT_EXECUTABLE_PATH: /opt/dbt_venv/bin/dbt
+    DBT_PROFILES_DIR: /opt/airflow/project/dbt
     PYTHONPATH: /opt/airflow/project
   volumes:
     - ../dags:/opt/airflow/dags
@@ -52,6 +86,7 @@ x-airflow-common: &airflow-common
     - ../ingestion:/opt/airflow/project/ingestion
     - ../generator:/opt/airflow/project/generator
     - ../tests:/opt/airflow/project/tests
+    - ../snowflake:/opt/airflow/project/snowflake:ro
     - ../secrets:/opt/airflow/secrets:ro
   user: "${AIRFLOW_UID:-50000}:0"
   restart: unless-stopped

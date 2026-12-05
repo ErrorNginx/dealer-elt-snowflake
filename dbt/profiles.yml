@@ -1,0 +1,35 @@
+# dbt connection profile. No secrets here: everything comes from environment
+# variables (set in docker-compose from .env). Key-pair auth via private_key_path.
+# Fields: dbt-snowflake 1.12 (account, user, private_key_path, private_key_passphrase, ...)
+dealer_elt:
+  target: "{{ env_var('DBT_TARGET', 'prod') }}"
+  outputs:
+    prod:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"
+      # Empty string = unencrypted key (dbt-snowflake treats it as no passphrase).
+      private_key_passphrase: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'R_TRANSFORMER') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'WH_TRANSFORM') }}"
+      database: DEALER_PROD
+      schema: SILVER
+      threads: 4
+      client_session_keep_alive: false
+      query_tag: dealer-elt:dbt:prod
+
+    # DEALER_DEV = zero-copy clone of DEALER_PROD (created in a later block).
+    dev:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"
+      private_key_passphrase: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'R_TRANSFORMER') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'WH_TRANSFORM') }}"
+      database: DEALER_DEV
+      schema: SILVER
+      threads: 4
+      client_session_keep_alive: false
+      query_tag: dealer-elt:dbt:dev

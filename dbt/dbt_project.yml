@@ -1,0 +1,14 @@
+# Minimal project so `dbt debug` can validate the profile.
+# Models, snapshots and tests are added in Block 5.
+name: dealer_elt
+version: "0.1.0"
+config-version: 2
+profile: dealer_elt
+
+model-paths: ["models"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+target-path: target
+clean-targets: ["target", "dbt_packages"]

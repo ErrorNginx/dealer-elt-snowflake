@@ -3,7 +3,7 @@ COMPOSE := docker compose --env-file .env -f docker/docker-compose.yml
 EXEC := $(COMPOSE) exec -T airflow-scheduler
 
 .DEFAULT_GOAL := help
-.PHONY: help check-env build up down ps logs restart test trigger stats clean clean-all
+.PHONY: help check-env build up down ps logs restart test trigger dbt-debug stats clean clean-all
 
 help: ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n",$$1,$$2}'
@@ -37,6 +37,9 @@ trigger: check-env ## Unpause + trigger a DAG: make trigger DAG=healthcheck_loca
 	@test -n "$(DAG)" || { echo "Usage: make trigger DAG=<dag_id>"; exit 1; }
 	$(EXEC) airflow dags unpause $(DAG)
 	$(EXEC) airflow dags trigger $(DAG)
+
+dbt-debug: check-env ## Check dbt profile + Snowflake connection (target prod)
+	$(EXEC) bash -c 'cd /opt/airflow/project/dbt && $$DBT_EXECUTABLE_PATH debug'
 
 stats: ## One-shot RAM/CPU snapshot of this project's containers
 	@docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}' \
