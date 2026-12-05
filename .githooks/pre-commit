@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Secret scan on staged changes using the official gitleaks Docker image.
+# No host Python / pre-commit install needed. Enable once per clone with:
+#   git config core.hooksPath .githooks
+# Bypass (not recommended): git commit --no-verify
+set -euo pipefail
+
+GITLEAKS_IMAGE="zricethezav/gitleaks:v8.30.1"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "pre-commit: docker not found; cannot run gitleaks. Aborting commit." >&2
+  exit 1
+fi
+
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e GIT_CONFIG_COUNT=1 \
+  -e GIT_CONFIG_KEY_0=safe.directory \
+  -e GIT_CONFIG_VALUE_0=/repo \
+  -v "${REPO_ROOT}:/repo" \
+  -w /repo \
+  "${GITLEAKS_IMAGE}" \
+  git --pre-commit --staged --redact --verbose /repo
