@@ -15,5 +15,8 @@ openpyxl==3.1.5
 astronomer-cosmos==1.16.0
 dlt[snowflake,postgres]==1.33.0
 
+# Synthetic data generator (Indonesian locale)
+Faker==40.69.0
+
 # Test tooling (used by `make test` inside the container).
 pytest==9.2.0

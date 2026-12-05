@@ -199,6 +199,13 @@ GRANT SELECT ON FUTURE TABLES IN SCHEMA DEALER_PROD.GOLD TO ROLE R_ANALYST;
 GRANT SELECT ON ALL VIEWS     IN SCHEMA DEALER_PROD.GOLD TO ROLE R_ANALYST;
 GRANT SELECT ON FUTURE VIEWS  IN SCHEMA DEALER_PROD.GOLD TO ROLE R_ANALYST;
 
+-- ---------- 6b. Block 4: Iceberg tables in BRONZE + task execution ----------
+-- (same as 01_task_grants.sql; kept here so a fresh setup is one script)
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON FUTURE ICEBERG TABLES IN SCHEMA DEALER_PROD.BRONZE TO ROLE R_LOADER;
+GRANT SELECT ON FUTURE ICEBERG TABLES IN SCHEMA DEALER_PROD.BRONZE TO ROLE R_TRANSFORMER;
+-- Tasks run with their owner's privileges; the owner needs EXECUTE TASK.
+GRANT EXECUTE TASK ON ACCOUNT TO ROLE R_PIPELINE_ADMIN;
+
 
 /* -----------------------------------------------------------------------------
    7. Service user SVC_AIRFLOW (key-pair only, no password)

@@ -14,8 +14,9 @@
 | Query attribution | `QUERY_TAG` = `dealer-elt:airflow:{loader,transformer,admin}`, `dealer-elt:dbt:{prod,dev}` | Airflow connections, `dbt/profiles.yml` |
 
 Resource monitors only cover **warehouses**. Serverless features used later
-(Tasks, Dynamic Tables, Iceberg storage) are not stopped by them and must be
-watched separately ([resource monitors docs](https://docs.snowflake.com/en/user-guide/resource-monitors)).
+(Dynamic Tables, Iceberg storage) are not stopped by them and must be
+watched separately. The Block 4 task is warehouse-based (`WH_LOAD`), so its
+compute *is* covered by `RM_DEALER_ELT` ([resource monitors docs](https://docs.snowflake.com/en/user-guide/resource-monitors)).
 
 ## Data latency
 
@@ -74,6 +75,7 @@ SHOW RESOURCE MONITORS LIKE 'RM_%';
 | Measured at | Monitor | Used credits | Quota | What ran |
 |---|---|---:|---:|---|
 | 2026-12-05 ~11:21 WIB | RM_DEALER_ELT | 0.07 | 20 | Block 2: `10_objects.sql` deploy (metadata only), `dbt debug`, one `snowflake_healthcheck` run, verification queries |
+| 2026-12-05 ~12:15 WIB | RM_DEALER_ELT | 0.54 | 20 | Blocks 3–4: Iceberg feature probes, `20_bronze.sql` deploy, 3 business days ingested + reruns of days 1 and 3 (COPY, dlt loads, `MERGE` task), verification queries |
 
 ### Per warehouse (ACCOUNT_USAGE, filled the next day)
 

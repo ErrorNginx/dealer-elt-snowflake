@@ -1,0 +1,190 @@
+# Config-driven source definitions.
+# Shared by the synthetic data generator (generator/) and the loaders (ingestion/):
+# adding a dealer = adding one block under file_sources. The generator then writes
+# its files in that dealer's format and the loader builds the matching COPY INTO.
+
+business:
+  timezone: Asia/Jakarta
+  start_date: "2026-12-01"   # first simulated business day
+  seed: 20261201             # fixed seed -> reproducible data
+  scale: 1                   # multiplies row volumes (env SCALE overrides)
+
+snowflake:
+  database: DEALER_PROD
+  file_stage: LANDING.STG_DEALER_FILES
+  fx_stage: LANDING.STG_FX
+
+# Injected data-quality problems (rates per row). Every injected issue is written to
+# data/labels/dt=<date>/dirty_labels.json so silver-layer tests can check them.
+dirty_data:
+  duplicate_rate: 0.02
+  null_qty_rate: 0.02
+  dealer_code_case_rate: 0.10
+  alt_timestamp_rate: 0.03
+  alt_timestamp_format: "%d/%m/%Y %H:%M"
+
+# Logical (target) columns per file entity. BRONZE keeps them as raw VARCHAR.
+entities:
+  dealers:
+    target_table: BRONZE.DEALERS
+    columns: [dealer_code, dealer_name, city, province, opened_on]
+  parts_catalog:
+    target_table: BRONZE.PARTS_CATALOG
+    columns: [part_no, part_name, category, currency, unit_price, effective_date]
+  parts_sales:
+    target_table: BRONZE.DEALER_PARTS_SALES
+    columns: [invoice_no, line_no, sold_at, dealer_code, part_no, qty, unit_price,
+              currency, customer_ref, payment_method]
+
+# One block per delivered file feed.
+#   path       : sub-folder under data/landing/ and under the stage (files go in <path>/dt=YYYY-MM-DD/)
+#   format     : csv | xlsx | json | parquet   (xlsx is converted to parquet before PUT)
+#   field_map  : <target column>: <column/key name in the file>. For csv the order of
+#                field_map is the column order in the file.
+file_sources:
+  - name: hq_dealers
+    entity: dealers
+    format: json
+    path: hq/dealers
+    file_name: "dealers_{yyyymmdd}.json"
+    field_map:
+      dealer_code: dealerCode
+      dealer_name: dealerName
+      city: city
+      province: province
+      opened_on: openedOn
+
+  - name: hq_parts_catalog
+    entity: parts_catalog
+    format: csv
+    path: hq/parts_catalog
+    file_name: "parts_catalog_{yyyymmdd}.csv"
+    field_map:
+      part_no: part_no
+      part_name: part_name
+      category: category
+      currency: currency
+      unit_price: unit_price
+      effective_date: effective_date
+
+  - name: dealer_jkt01
+    entity: parts_sales
+    dealer: {code: JKT01, name: Dealer Jakarta Pusat, city: Jakarta, province: DKI Jakarta, opened_on: "2015-03-01"}
+    format: csv
+    path: dealers/JKT01
+    file_name: "parts_sales_JKT01_{yyyymmdd}.csv"
+    timestamp_format: "%Y-%m-%d %H:%M:%S"
+    daily_lines: 40
+    field_map:
+      invoice_no: invoice_no
+      line_no: line_no
+      sold_at: sold_at
+      dealer_code: dealer_code
+      part_no: part_no
+      qty: qty
+      unit_price: unit_price
+      currency: currency
+      customer_ref: customer_ref
+      payment_method: payment_method
+
+  - name: dealer_sby01
+    entity: parts_sales
+    dealer: {code: SBY01, name: Dealer Surabaya Timur, city: Surabaya, province: Jawa Timur, opened_on: "2017-08-15"}
+    format: xlsx
+    path: dealers/SBY01
+    file_name: "Penjualan_Part_SBY01_{yyyymmdd}.xlsx"
+    timestamp_format: "%d/%m/%Y %H:%M"
+    daily_lines: 35
+    field_map:
+      invoice_no: Invoice No
+      line_no: Line
+      sold_at: Sold At
+      dealer_code: Dealer
+      part_no: Part Number
+      qty: Qty
+      unit_price: Unit Price
+      currency: Currency
+      customer_ref: Customer ID
+      payment_method: Payment
+
+  - name: dealer_bdg01
+    entity: parts_sales
+    dealer: {code: BDG01, name: Dealer Bandung Raya, city: Bandung, province: Jawa Barat, opened_on: "2018-01-20"}
+    format: json
+    path: dealers/BDG01
+    file_name: "sales_BDG01_{yyyymmdd}.json"
+    timestamp_format: "%Y-%m-%dT%H:%M:%S+07:00"
+    daily_lines: 30
+    field_map:
+      invoice_no: invoiceNo
+      line_no: lineNo
+      sold_at: soldAt
+      dealer_code: dealerCode
+      part_no: partNo
+      qty: quantity
+      unit_price: unitPrice
+      currency: currency
+      customer_ref: customerRef
+      payment_method: paymentMethod
+
+  - name: dealer_mdn01
+    entity: parts_sales
+    dealer: {code: MDN01, name: Dealer Medan Kota, city: Medan, province: Sumatera Utara, opened_on: "2019-06-10"}
+    format: parquet
+    path: dealers/MDN01
+    file_name: "MDN01_PARTS_{yyyymmdd}.parquet"
+    timestamp_format: "%Y%m%d%H%M%S"
+    daily_lines: 25
+    field_map:
+      invoice_no: INVOICE_NO
+      line_no: LINE_NO
+      sold_at: TRX_TS
+      dealer_code: DEALER_CD
+      part_no: PART_NO
+      qty: QTY
+      unit_price: PRICE
+      currency: CCY
+      customer_ref: CUST_ID
+      payment_method: PAY_METHOD
+
+  - name: dealer_dps01
+    entity: parts_sales
+    dealer: {code: DPS01, name: Dealer Denpasar, city: Denpasar, province: Bali, opened_on: "2021-11-01"}
+    format: csv
+    path: dealers/DPS01
+    file_name: "dps01_penjualan_{yyyymmdd}.csv"
+    timestamp_format: "%d-%m-%Y %H:%M"
+    daily_lines: 20
+    # Different column order and Indonesian headers.
+    field_map:
+      sold_at: tanggal
+      invoice_no: no_faktur
+      line_no: baris
+      part_no: kode_part
+      qty: jumlah
+      unit_price: harga_satuan
+      currency: mata_uang
+      dealer_code: kode_dealer
+      payment_method: cara_bayar
+      customer_ref: id_pelanggan
+
+# Workshop (bengkel) operational database, extracted incrementally with dlt.
+oltp:
+  airflow_conn_id: workshop_oltp
+  schema: workshop
+  landing_dataset: landing
+  tables:
+    - {name: customers,           cursor: updated_at, primary_key: customer_id,   landing_table: oltp_customers}
+    - {name: vehicles,            cursor: updated_at, primary_key: vehicle_id,    landing_table: oltp_vehicles}
+    - {name: service_work_orders, cursor: updated_at, primary_key: work_order_id, landing_table: oltp_service_work_orders}
+    - {name: service_lines,       cursor: updated_at, primary_key: line_id,       landing_table: oltp_service_lines}
+
+# FX rates (ECB reference rates via Frankfurter, no API key).
+fx:
+  provider: frankfurter
+  base_url: https://api.frankfurter.dev/v1
+  bases: [USD, JPY]
+  quote: IDR
+  lookback_days: 7          # covers weekends/holidays (ECB publishes on working days)
+  landing_dataset: landing
+  landing_table: fx_rates

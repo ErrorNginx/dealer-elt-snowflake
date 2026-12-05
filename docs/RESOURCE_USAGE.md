@@ -50,6 +50,39 @@ just run inside the scheduler container (explains its higher CPU). One sample.
 | postgres | 54.2 MiB | 512 MiB | 2.7 % |
 | **Total** | **≈1,278 MiB** | | |
 
+## 2026-12-05 12:13 WIB — Blocks 3–4, idle after ingestion
+
+State: 3 business days generated and ingested, no DAG running. One sample.
+
+| Container | RAM | `mem_limit` |
+|---|---:|---:|
+| airflow-scheduler | 442 MiB | 2 GiB |
+| airflow-apiserver | 321 MiB | 1 GiB |
+| airflow-triggerer | 244 MiB | 768 MiB |
+| airflow-dag-processor | 221 MiB | 1 GiB |
+| postgres | 65 MiB | 512 MiB |
+| **Total** | **≈1,293 MiB** | |
+
+## 2026-12-05 — Block 4, peak during `ingest_sources`
+
+State: rerun of `ingest_sources` for 2026-12-03 (7 file loads mapped, dlt OLTP +
+FX loads, stream/task deploy, `EXECUTE TASK ... AWAIT`, bronze checks).
+47 `docker stats` samples taken during the run; the table shows the **maximum
+per container** (the maxima did not necessarily happen at the same moment).
+
+| Container | Peak RAM | `mem_limit` |
+|---|---:|---:|
+| airflow-scheduler | 979.9 MiB | 2 GiB |
+| airflow-triggerer | 361.4 MiB | 768 MiB |
+| airflow-dag-processor | 338.5 MiB | 1 GiB |
+| airflow-apiserver | 322.6 MiB | 1 GiB |
+| postgres | 69.1 MiB | 512 MiB |
+| **Sum of peaks** | **≈2,072 MiB** | 5.25 GiB |
+
+The scheduler roughly doubles while tasks run because LocalExecutor runs every
+task process (pandas, dlt, Snowflake connector) inside that container; it still
+peaks at under half of its 2 GiB limit.
+
 ### Not measured yet
 
-- Peak usage while dbt / dlt tasks run (to be recorded in Blocks 4–5).
+- Peak usage while dbt runs through Cosmos (Block 5).

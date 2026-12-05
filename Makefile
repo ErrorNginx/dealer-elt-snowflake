@@ -7,7 +7,7 @@ COMPOSE := env $(addprefix -u ,$(ENV_KEYS)) docker compose --env-file .env -f do
 EXEC := $(COMPOSE) exec -T airflow-scheduler
 
 .DEFAULT_GOAL := help
-.PHONY: help check-env build up down ps logs restart test trigger dbt-debug stats clean clean-all
+.PHONY: help check-env build up down ps logs restart test trigger deploy-sql demo-data dbt-debug stats clean clean-all
 
 help: ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-10s %s\n",$$1,$$2}'
@@ -41,6 +41,14 @@ trigger: check-env ## Unpause + trigger a DAG: make trigger DAG=healthcheck_loca
 	@test -n "$(DAG)" || { echo "Usage: make trigger DAG=<dag_id>"; exit 1; }
 	$(EXEC) airflow dags unpause $(DAG)
 	$(EXEC) airflow dags trigger $(DAG)
+
+deploy-sql: check-env ## Apply snowflake/10_objects.sql + 20_bronze.sql (role R_PIPELINE_ADMIN)
+	AIRFLOW_EXEC='$(EXEC)' scripts/run_dag.sh snowflake_deploy_objects
+
+DAYS ?= 2026-12-01 2026-12-02 2026-12-03
+demo-data: check-env ## Generate + ingest business days in order: make demo-data DAYS="2026-12-01 2026-12-02"
+	@export AIRFLOW_EXEC='$(EXEC)'; for d in $(DAYS); do \
+		scripts/run_dag.sh generate_daily $$d && scripts/run_dag.sh ingest_sources $$d || exit 1; done
 
 dbt-debug: check-env ## Check dbt profile + Snowflake connection (target prod)
 	$(EXEC) bash -c 'cd /opt/airflow/project/dbt && $$DBT_EXECUTABLE_PATH debug'

@@ -87,6 +87,8 @@ x-airflow-common: &airflow-common
     - ../generator:/opt/airflow/project/generator
     - ../tests:/opt/airflow/project/tests
     - ../snowflake:/opt/airflow/project/snowflake:ro
+    - ../oltp:/opt/airflow/project/oltp:ro
+    - ../data:/opt/airflow/project/data
     - ../secrets:/opt/airflow/secrets:ro
   user: "${AIRFLOW_UID:-50000}:0"
   restart: unless-stopped

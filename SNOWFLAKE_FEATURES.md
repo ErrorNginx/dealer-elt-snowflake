@@ -12,9 +12,11 @@ Status column: ✅ in use · 🔜 planned (later block) · ❌ not available on 
 | Resource monitor | `RM_DEALER_ELT` on both project warehouses (§3) | ✅ | Covers warehouses only, not serverless features |
 | Query tags | Airflow connections + dbt profiles | ✅ | Used to attribute queries in `QUERY_HISTORY` |
 | Internal stages + file formats (CSV, JSON, Parquet) | `LANDING.STG_DEALER_FILES`, `LANDING.STG_FX`, `EXPORT.STG_FINANCE` (`10_objects.sql`) | ✅ | Snowflake cannot read XLSX directly, so XLSX is converted in Airflow |
-| `COPY INTO <table>` / `COPY INTO @stage` | Landing loads / finance CSV export | 🔜 Block 4 / 6 | |
-| Iceberg tables (`SNOWFLAKE_MANAGED` storage) | `BRONZE` layer | 🔜 Block 4 | Create/insert/select already tested on this account |
-| Streams & Tasks | Incremental `MERGE` from BRONZE | 🔜 Block 4 | Tasks are serverless or warehouse-based; monitor credits separately |
+| `COPY INTO <table>` with transformation `SELECT` | Dealer files → BRONZE (`ingestion/file_loader.py`): CSV by `$position`, JSON/Parquet by `$1:"key"`, plus `METADATA$FILENAME` / `METADATA$FILE_ROW_NUMBER` | ✅ | Verified on this account: COPY into an Iceberg table works, and load metadata also applies there (a 2nd COPY without `FORCE` loads 0 files). Reruns use `DELETE` + `COPY ... FORCE = TRUE` in one transaction |
+| `COPY INTO @stage` | Finance CSV export | 🔜 Block 6 | |
+| Iceberg tables (`CATALOG = 'SNOWFLAKE'`, `EXTERNAL_VOLUME = 'SNOWFLAKE_MANAGED'`) | All 8 `BRONZE` tables (`20_bronze.sql`) | ✅ | Verified as `R_PIPELINE_ADMIN`: CREATE, INSERT, MERGE, DELETE, COPY, `GRANT ... ON ALL ICEBERG TABLES` |
+| Streams (append-only, `SHOW_INITIAL_ROWS = TRUE`) | `LANDING.STRM_*` on the 5 dlt landing tables (`30_streams_tasks.sql`) | ✅ | Placed on native LANDING tables: the docs do not list streams on Snowflake-managed Iceberg tables as supported, so this is not relied on |
+| Tasks + stored procedure (`EXECUTE AS OWNER`) | `BRONZE.TSK_MERGE_LANDING_TO_BRONZE` → `SP_MERGE_LANDING_TO_BRONZE` (5 `MERGE`s, latest row per key) | ✅ | Warehouse task on `WH_LOAD`, guarded by `SYSTEM$STREAM_HAS_DATA`. Left **suspended**; Airflow runs it with `EXECUTE TASK ... AWAIT`. Owner needs account-level `EXECUTE TASK` (`01_task_grants.sql`, SECURITYADMIN) |
 | Dynamic Tables | One GOLD aggregate | 🔜 Block 6 | Loose `TARGET_LAG` to save credits |
 | Secure views | `GOLD.V_CUSTOMER_SAFE` (PII hidden via `CURRENT_ROLE()`) | 🔜 Block 6 | Replaces masking policies, which are ❌ on Standard |
 | Zero-copy clone | `DEALER_DEV` from `DEALER_PROD` | 🔜 Block 6 | |
