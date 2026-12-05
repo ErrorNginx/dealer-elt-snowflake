@@ -36,6 +36,20 @@ Idle CPU: 2–8 % per container (scheduler highest).
   `AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES=1`, `AIRFLOW__CORE__PARALLELISM=4`,
   example DAGs disabled.
 
+## 2026-12-05 11:26 WIB — Block 2, after Snowflake checks
+
+State: ~1 min after a `snowflake_healthcheck` run; a verification script had
+just run inside the scheduler container (explains its higher CPU). One sample.
+
+| Container | RAM | `mem_limit` | CPU |
+|---|---:|---:|---:|
+| airflow-scheduler | 422.6 MiB | 2 GiB | 27.5 % |
+| airflow-apiserver | 317.8 MiB | 1 GiB | 0.1 % |
+| airflow-dag-processor | 240.1 MiB | 1 GiB | 13.7 % |
+| airflow-triggerer | 242.9 MiB | 768 MiB | 1.8 % |
+| postgres | 54.2 MiB | 512 MiB | 2.7 % |
+| **Total** | **≈1,278 MiB** | | |
+
 ### Not measured yet
 
 - Peak usage while dbt / dlt tasks run (to be recorded in Blocks 4–5).
