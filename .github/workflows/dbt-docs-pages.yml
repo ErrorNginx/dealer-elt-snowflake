@@ -48,6 +48,7 @@ jobs:
           if [ "$HAS_SNOWFLAKE" = "true" ]; then
             dbt docs generate --static
           else
+            dbt parse   # docs generate --no-compile reads target/manifest.json
             dbt docs generate --static --empty-catalog --no-compile
           fi
           mkdir -p ../site && cp target/static_index.html ../site/index.html
